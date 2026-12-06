@@ -22,15 +22,12 @@ jobs:
 
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '17'}
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: ''
       - run: npm i -g @bubblewrap/cli
 
       - name: Configurer Bubblewrap
         run: |
           mkdir -p ~/.bubblewrap
-          echo "{\"jdkPath\":\"$JAVA_HOME\",\"androidSdkPath\":\"$ANDROID_SDK_ROOT\"}" > ~/.bubblewrap/config.json
+          echo "{\"jdkPath\":\"$JAVA_HOME\"}" > ~/.bubblewrap/config.json
 
       - name: Clé de signature
         id: cle
@@ -55,7 +52,7 @@ jobs:
           BUBBLEWRAP_KEYSTORE_PASSWORD: ${{ env.PASS }}
           BUBBLEWRAP_KEY_PASSWORD: ${{ env.PASS }}
         run: |
-          yes "" | bubblewrap build --skipPwaValidation
+          bubblewrap build --skipPwaValidation < <(yes "")
           ls -la
           APK=$(ls *.apk | grep -i signed | head -1)
           [ -n "$APK" ] || APK=$(ls *.apk | head -1)
