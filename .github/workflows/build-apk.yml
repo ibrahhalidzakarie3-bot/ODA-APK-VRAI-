@@ -1,0 +1,80 @@
+name: Construire l'APK
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Vérifier que les icônes du site existent
+        run: |
+          B=https://ibrahhalidzakarie3-bot.github.io/ODA_SHOP-apk
+          for f in manifest.json icon-192.png icon-512.png icon-maskable-512.png; do
+            code=$(curl -s -o /tmp/$f -w '%{http_code}' -L "$B/$f")
+            echo "$f -> $code"
+            [ "$code" = "200" ] || { echo "ERREUR : $B/$f introuvable. Mets ce fichier dans le dépôt ODA_SHOP-apk."; exit 1; }
+          done
+          for f in icon-192.png icon-512.png icon-maskable-512.png; do
+            file /tmp/$f | grep -q 'PNG image' || { echo "ERREUR : $f n'est pas un vrai PNG"; exit 1; }
+          done
+
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - uses: android-actions/setup-android@v3
+      - run: npm i -g @bubblewrap/cli
+
+      - name: Configurer Bubblewrap
+        run: |
+          mkdir -p ~/.bubblewrap
+          echo "{\"jdkPath\":\"$JAVA_HOME\",\"androidSdkPath\":\"$ANDROID_SDK_ROOT\"}" > ~/.bubblewrap/config.json
+
+      - name: Clé de signature
+        id: cle
+        env:
+          KS: ${{ secrets.KEYSTORE_B64 }}
+          PW: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KS" ] && [ -n "$PW" ]; then
+            echo "$KS" | base64 -d > signing.keystore
+            echo "PASS=$PW" >> $GITHUB_ENV
+            echo "neuve=0" >> $GITHUB_OUTPUT
+          else
+            P=$(openssl rand -hex 12)
+            keytool -genkeypair -keystore signing.keystore -alias oda -keyalg RSA -keysize 2048 -validity 10000 -storepass "$P" -keypass "$P" -dname "CN=ODA SHOP, O=ODA SHOP, C=NE"
+            echo "PASS=$P" >> $GITHUB_ENV
+            echo "neuve=1" >> $GITHUB_OUTPUT
+            mkdir cle && cp signing.keystore cle/ && echo "$P" > cle/mot-de-passe.txt && base64 -w0 signing.keystore > cle/keystore-base64.txt
+          fi
+
+      - name: Construire l'APK
+        env:
+          BUBBLEWRAP_KEYSTORE_PASSWORD: ${{ env.PASS }}
+          BUBBLEWRAP_KEY_PASSWORD: ${{ env.PASS }}
+        run: |
+          yes "" | bubblewrap build --skipPwaValidation
+          ls -la
+          APK=$(ls *.apk | grep -i signed | head -1)
+          [ -n "$APK" ] || APK=$(ls *.apk | head -1)
+          cp "$APK" oda-shop.apk
+
+      - name: Empreinte SHA-256 et assetlinks
+        run: |
+          F=$(keytool -list -v -keystore signing.keystore -alias oda -storepass "$PASS" | grep 'SHA256:' | head -1 | sed 's/.*SHA256: //')
+          echo "$F" > empreinte.txt
+          printf '[{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"android_app","package_name":"com.odashop.app","sha256_cert_fingerprints":["%s"]}}]\n' "$F" > assetlinks.json
+          cat assetlinks.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk-et-assetlinks
+          path: |
+            oda-shop.apk
+            assetlinks.json
+      - if: steps.cle.outputs.neuve == '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: CLE-A-GARDER
+          path: cle/
+          
