@@ -23,6 +23,8 @@ jobs:
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '17'}
       - uses: android-actions/setup-android@v3
+        with:
+          packages: ''
       - run: npm i -g @bubblewrap/cli
 
       - name: Configurer Bubblewrap
@@ -77,4 +79,3 @@ jobs:
         with:
           name: CLE-A-GARDER
           path: cle/
-          
